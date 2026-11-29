@@ -1,125 +1,109 @@
-# ⚡ Implied Volatility Forecasting — ETH High-Frequency Prediction
+# ETH Implied-Volatility Forecasting
 
-> Forecast the **10-second-ahead implied volatility (IV)** of Ethereum (ETH) using high-frequency market microstructure data.
-> **🏆 Top 20% — Ranked 78 out of 385 teams | GöQuant Kaggle Competition**
+Forecast 10-second-ahead Ethereum implied volatility from high-frequency order-book data.
 
----
+This repository placed **78th out of 385 teams** (Top 20%) in the GöQuant Kaggle competition.
 
-## 🧠 Problem Statement
+## Approaches
 
-Implied volatility (IV) is a forward-looking measure derived from options pricing that reflects the market's expectation of future price movement. Forecasting IV at the **10-second horizon** from raw high-frequency order book and trade data is an extremely challenging time-series problem due to:
-
-- Non-stationarity and heavy-tailed distributions in crypto markets
-- Microstructure noise at tick-level granularity
-- Rapid mean-reversion and regime shifts inherent to ETH options
-
-This notebook presents an end-to-end ML pipeline to tackle this problem — from raw feature engineering across 270K+ observations to model training and competition submission.
-
----
-
-## 📦 Dataset
-
-High-frequency market data for ETH provided via the GöQuant Kaggle competition, including tick-level order book snapshots and trade records.
-
-| Feature Type | Examples |
+| Approach | Purpose |
 |---|---|
-| Order Book | Bid/Ask prices and sizes across multiple depth levels |
-| Trade Data | Trade price, size, direction |
-| Derived Features | Mid-price, spread, VWAP, volume imbalance, momentum |
-| Target | `iv_10s` — implied volatility 10 seconds ahead |
+| Ridge regression | Interpretable, standardized linear baseline |
+| LightGBM | Primary nonlinear gradient-boosting model for tabular microstructure features |
+| XGBoost | Alternative nonlinear gradient-boosting model for comparison |
 
-> **Note:** The dataset is not included in this repo. Download it directly from the Kaggle competition page and place it in your working directory.
+Both approaches are evaluated using **RMSE**:
 
----
+\[
+\mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}(y_i-\hat y_i)^2}
+\]
 
-## 🔧 Approach
+Validation uses expanding time-series folds, not random splits. Target-derived features are shifted so they use only past observations.
 
-### Feature Engineering (80+ Features)
+## Repository Layout
 
-Engineered over **80 microstructure features** from tick-level data across 270K+ observations:
+```text
+├── notebooks/
+│   └── ETH_implied_volatility.ipynb
+├── src/iv_forecasting/
+│   ├── evaluate.py       # RMSE metric
+│   ├── features.py       # Chronological feature engineering
+│   └── train.py          # Ridge/LightGBM training CLI
+├── tests/
+├── requirements.txt
+└── pyproject.toml
+```
 
-| Feature Category | Features |
-|---|---|
-| **Spread features** | Bid-ask spread, relative spread, relative spread MA |
-| **Volume & imbalance** | Volume imbalance, bid/ask depth ratio, order flow imbalance |
-| **Price features** | Mid-price, VWAP, price momentum, log returns |
-| **Rolling statistics** | Rolling mean, std, skewness of IV and price over short windows |
-| **Lag features** | Autoregressive lags of IV for temporal dependency |
-| **Volatility signals** | Rolling realized volatility, ATR-style range features |
+## Data
 
-> Feature importance analysis identified **relative spread MA** as the top predictor of 10-second-ahead IV.
+The competition dataset is not stored in this repository. Download `ETH.csv` and place it under `data/raw/`.
 
-### Modelling
+Expected columns:
 
-| Model | Role |
-|---|---|
-| **LightGBM (primary)** | Main regression model — fast gradient boosting optimized for tabular time-series |
-| **XGBoost** | Comparison baseline |
-| **Linear Regression** | Sanity check baseline |
+- `timestamp`
+- `bid_price1` to `bid_price5`
+- `ask_price1` to `ask_price5`
+- `bid_volume1` to `bid_volume5`
+- `ask_volume1` to `ask_volume5`
+- `label` (training target)
 
-### Validation Strategy
-- **Time-series cross-validation** with walk-forward splits — no data leakage
-- **Early stopping** on LGBM to prevent overfitting on high-frequency data
-- Temporal ordering strictly preserved across all folds
-
----
-
-## 📊 Results
-
-| Metric | Value |
-|---|---|
-| **Competition Rank** | **78 / 385 teams (Top 20%)** |
-| Evaluation Metric | RMSE on 10-second-ahead IV |
-| Top Feature | Relative Spread Moving Average |
-| Dataset Size | 270,000+ tick-level observations |
-| Features Engineered | 80+ microstructure signals |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
+## Setup
 
 ```bash
-pip install pandas numpy scikit-learn lightgbm xgboost matplotlib seaborn jupyter
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 ```
 
-### Running the Notebook
+## Train and Validate
 
 ```bash
-# Clone the repo
-git clone https://github.com/sharvil112003/Implied-volatility-forecasting.git
-cd Implied-volatility-forecasting
+# Ridge baseline
+python -m iv_forecasting.train \
+  --train data/raw/ETH.csv \
+  --model ridge
 
-# Launch Jupyter
-jupyter notebook "notebookeace145b77 (1).ipynb"
+# LightGBM
+python -m iv_forecasting.train \
+  --train data/raw/ETH.csv \
+  --model lightgbm
+
+# XGBoost
+python -m iv_forecasting.train \
+  --train data/raw/ETH.csv \
+  --model xgboost
 ```
 
-> Update the data file paths inside the notebook to point to your local Kaggle dataset directory before running.
+For competition-style test predictions:
 
----
-
-## 📁 Project Structure
-
-```
-Implied-volatility-forecasting/
-│
-└── notebookeace145b77 (1).ipynb   # Full pipeline: EDA → Feature Engineering → LightGBM → Submission
+```bash
+python -m iv_forecasting.train \
+  --train data/raw/train.csv \
+  --test data/raw/test.csv \
+  --model lightgbm \
+  --output-dir outputs
 ```
 
----
+The output is written to `outputs/submission.csv`.
 
-## 🔮 Future Improvements
+## Feature Groups
 
-- Incorporate **LSTM / Temporal Fusion Transformer** for sequence-aware IV prediction
-- Add **volatility surface features** (IV across strikes and maturities)
-- Experiment with **GARCH-LGBM hybrid** for better volatility regime modelling
-- Ensemble stacking of tree-based and neural models for improved RMSE
+- Top-of-book and level 1–5 spreads
+- Bid/ask volume imbalance
+- Mid-price returns and momentum
+- Rolling mid-price means and standard deviations
+- Lagged mid-price and spread signals
+- Shifted target moving averages
+- Cyclical timestamp components
 
----
+## Notebook
 
-## 📬 Contact
+```bash
+jupyter notebook notebooks/ETH_implied_volatility.ipynb
+```
 
-**Sharvil Nichat**
-- Email: sharvilnichat01@gmail.com
-- GitHub: [@sharvil112003](https://github.com/sharvil112003)
+## Test
+
+```bash
+pytest
+```
